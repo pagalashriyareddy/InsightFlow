@@ -1,0 +1,706 @@
+import os
+import pickle
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from datetime import datetime, timedelta
+
+# Page config
+st.set_page_config(
+    page_title="InsightFlow - Customer Intelligence",
+    page_icon="⚡",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# Custom Soft Design Styling (Light Mode, Clean Pastels, Google Fonts)
+st.markdown("""
+<style>
+    /* Google Fonts */
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+    
+    /* Global styles */
+    .stApp {
+        background-color: #f8fafc;
+        color: #334155;
+        font-family: 'Outfit', sans-serif;
+    }
+    
+    h1, h2, h3, h4, h5, h6, .stHeader {
+        font-family: 'Space Grotesk', sans-serif;
+        color: #0f172a;
+        letter-spacing: -0.5px;
+    }
+    
+    /* Custom Sidebar styling - pure white & elegant */
+    section[data-testid="stSidebar"] {
+        background-color: #ffffff !important;
+        border-right: 1px solid #e2e8f0;
+    }
+    
+    /* Sidebar text details */
+    section[data-testid="stSidebar"] .stRadio > label {
+        color: #475569 !important;
+        font-weight: 600;
+    }
+    
+    /* Soft KPI Card styling */
+    .kpi-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.03), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
+        text-align: center;
+        transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .kpi-card:hover {
+        transform: translateY(-2px);
+        border-color: #cbd5e1;
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.04), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+    }
+    .kpi-title {
+        font-size: 13px;
+        color: #64748b;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 8px;
+    }
+    .kpi-value {
+        font-size: 32px;
+        font-weight: 700;
+        font-family: 'Space Grotesk', sans-serif;
+    }
+    
+    /* Soft Accent Colors for values */
+    .text-gradient-purple {
+        color: #6366f1; /* Soft Indigo */
+    }
+    .text-gradient-cyan {
+        color: #0284c7; /* Soft Sky Blue */
+    }
+    .text-gradient-orange {
+        color: #ea580c; /* Soft Coral */
+    }
+    .text-gradient-green {
+        color: #16a34a; /* Soft Emerald */
+    }
+    
+    /* Soft container panels */
+    .glass-panel {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 24px;
+        margin-bottom: 24px;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -2px rgba(0, 0, 0, 0.02);
+    }
+    
+    /* Recommendation Card styling - soft lavender tint */
+    .rec-card {
+        background: #f5f3ff;
+        border-left: 4px solid #818cf8;
+        border-radius: 8px;
+        padding: 16px;
+        margin-top: 12px;
+        color: #3730a3;
+    }
+    .rec-card-title {
+        font-weight: 600;
+        color: #4f46e5;
+        margin-bottom: 4px;
+    }
+    
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+        background: #f8fafc;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: #e2e8f0;
+        border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: #cbd5e1;
+    }
+    
+    /* Subtitles color */
+    .subtitle-text {
+        color: #64748b;
+        font-size: 15px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Ensure models are trained, if not train them
+if not os.path.exists('data/processed_transactions.csv') or not os.path.exists('data/ml_artifacts.pkl'):
+    st.info("🔄 First-time setup: Initializing model training pipeline and generating datasets...")
+    # Import and run model training script
+    try:
+        import train_models
+        st.success("✅ Models and datasets initialized successfully!")
+    except Exception as e:
+        st.error(f"Failed to initialize models: {e}")
+        st.stop()
+
+# Helper function to load data
+@st.cache_data
+def load_data():
+    df = pd.read_csv('data/processed_transactions.csv')
+    df['Purchase Date'] = pd.to_datetime(df['Purchase Date'])
+    df_metrics = pd.read_csv('data/customer_metrics_final.csv')
+    df_sales = pd.read_csv('data/sales_forecast.csv')
+    df_sales['Date'] = pd.to_datetime(df_sales['Date'])
+    
+    with open('data/ml_artifacts.pkl', 'rb') as f:
+        artifacts = pickle.load(f)
+        
+    return df, df_metrics, df_sales, artifacts
+
+# Load cached data
+try:
+    df_full, df_metrics, df_sales, artifacts = load_data()
+except Exception as e:
+    st.error(f"Error loading datasets. Please re-run train_models.py. Error: {e}")
+    st.stop()
+
+# Sidebar Navigation
+with st.sidebar:
+    st.markdown("<h2 style='text-align: center; color: #4f46e5; margin-bottom: 0px;'>⚡ InsightFlow</h2>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center; color: #64748b; font-size: 12px; margin-top: 0px;'>Customer Intelligence Dashboard</p>", unsafe_allow_html=True)
+    st.markdown("---")
+    
+    menu = st.radio(
+        "Navigation Modules",
+        [
+            "📊 Executive Dashboard",
+            "👥 Customer Segmentation",
+            "🎭 Sentiment & NLP Analysis",
+            "🚨 Churn Risk Predictor",
+            "📈 Sales Forecasting",
+            "☁️ AWS Cloud Architecture"
+        ]
+    )
+    
+    st.markdown("---")
+    st.markdown("<div style='font-size: 11px; color: #64748b; text-align: center;'>System Status: <b>Online</b><br>Version: <b>1.0.0</b></div>", unsafe_allow_html=True)
+
+
+# --- MODULE 1: EXECUTIVE DASHBOARD ---
+if menu == "📊 Executive Dashboard":
+    st.markdown("<h1>📊 Executive Dashboard</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>High-level performance summary of customer satisfaction, revenues, and risk indexes.</p>", unsafe_allow_html=True)
+    
+    # KPIs Row
+    total_rev = df_full['Sales Revenue'].sum()
+    avg_rating = df_full['Product Rating'].mean()
+    csi = (avg_rating / 5.0) * 100
+    avg_sent = df_full['Sentiment Polarity'].mean()
+    high_churn_risk_count = (df_metrics['Churn Probability'] > 0.7).sum()
+    
+    kpi_col1, kpi_col2, kpi_col3, kpi_col4 = st.columns(4)
+    
+    with kpi_col1:
+        st.markdown(f"""
+        <div class='kpi-card'>
+            <div class='kpi-title'>Total Revenue</div>
+            <div class='kpi-value text-gradient-purple'>₹{total_rev:,.2f}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with kpi_col2:
+        st.markdown(f"""
+        <div class='kpi-card'>
+            <div class='kpi-title'>Satisfaction Index (CSI)</div>
+            <div class='kpi-value text-gradient-cyan'>{csi:.1f}%</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with kpi_col3:
+        st.markdown(f"""
+        <div class='kpi-card'>
+            <div class='kpi-title'>Avg Sentiment Score</div>
+            <div class='kpi-value text-gradient-green'>+{avg_sent:.2f}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with kpi_col4:
+        st.markdown(f"""
+        <div class='kpi-card'>
+            <div class='kpi-title'>At-Risk Customers</div>
+            <div class='kpi-value text-gradient-orange'>{high_churn_risk_count}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    st.markdown("<br>", unsafe_allow_html=True)
+    
+    # Graphs Row
+    chart_col1, chart_col2 = st.columns([2, 1])
+    
+    with chart_col1:
+        st.markdown("<div class='glass-panel'><h3>Revenue Growth Trend</h3>", unsafe_allow_html=True)
+        df_rev_trend = df_full.groupby(df_full['Purchase Date'].dt.to_period('M'))['Sales Revenue'].sum().reset_index()
+        df_rev_trend['Purchase Date'] = df_rev_trend['Purchase Date'].dt.to_timestamp()
+        
+        fig_rev = px.area(
+            df_rev_trend, x='Purchase Date', y='Sales Revenue',
+            labels={'Sales Revenue': 'Revenue (₹)', 'Purchase Date': 'Date'},
+            color_discrete_sequence=['#818cf8'], # Soft purple
+            template='plotly_white'
+        )
+        fig_rev.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            xaxis=dict(showgrid=False),
+            yaxis=dict(gridcolor='#f1f5f9')
+        )
+        st.plotly_chart(fig_rev, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+        
+    with chart_col2:
+        st.markdown("<div class='glass-panel'><h3>Revenue by Product Category</h3>", unsafe_allow_html=True)
+        df_cat_rev = df_full.groupby('Product Category')['Sales Revenue'].sum().reset_index().sort_values(by='Sales Revenue', ascending=True)
+        
+        fig_cat = px.bar(
+            df_cat_rev, x='Sales Revenue', y='Product Category', orientation='h',
+            color='Sales Revenue', color_continuous_scale='Purples',
+            labels={'Sales Revenue': 'Revenue (₹)'},
+            template='plotly_white'
+        )
+        fig_cat.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            coloraxis_showscale=False,
+            xaxis=dict(gridcolor='#f1f5f9'),
+            yaxis=dict(showgrid=False)
+        )
+        st.plotly_chart(fig_cat, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # Bottom Row: Recent activity & location distribution
+    bot_col1, bot_col2 = st.columns([1, 1])
+    with bot_col1:
+        st.markdown("<div class='glass-panel'><h3>Customer Distribution by City</h3>", unsafe_allow_html=True)
+        city_dist = df_full.groupby('Location')['Customer ID'].nunique().reset_index()
+        fig_city = px.pie(
+            city_dist, values='Customer ID', names='Location',
+            color_discrete_sequence=px.colors.qualitative.Pastel,
+            hole=0.4,
+            template='plotly_white'
+        )
+        fig_city.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            legend=dict(orientation="h", y=-0.1)
+        )
+        st.plotly_chart(fig_city, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+        
+    with bot_col2:
+        st.markdown("<div class='glass-panel'><h3>Recent Transactions Log</h3>", unsafe_allow_html=True)
+        recent_txs = df_full[['Transaction ID', 'Customer ID', 'Product Category', 'Purchase Amount', 'Product Rating']].tail(5).iloc[::-1]
+        st.dataframe(
+            recent_txs.style.format({'Purchase Amount': '₹{:.2f}'}),
+            use_container_width=True,
+            hide_index=True
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+
+# --- MODULE 2: CUSTOMER SEGMENTATION ---
+elif menu == "👥 Customer Segmentation":
+    st.markdown("<h1>👥 Customer Segmentation Analysis</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>Unsupervised K-Means clustering groups customers by purchase frequency, recency, and overall spending (RFM).</p>", unsafe_allow_html=True)
+    
+    # Cluster Metrics Cards
+    cluster_counts = df_metrics['Cluster Name'].value_counts()
+    
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.markdown(f"<div class='kpi-card'><div class='kpi-title'>VIP Shoppers</div><div class='kpi-value text-gradient-purple'>{cluster_counts.get('VIP Shoppers', 0)}</div></div>", unsafe_allow_html=True)
+    with col2:
+        st.markdown(f"<div class='kpi-card'><div class='kpi-title'>Loyal Shoppers</div><div class='kpi-value text-gradient-cyan'>{cluster_counts.get('Loyal Shoppers', 0)}</div></div>", unsafe_allow_html=True)
+    with col3:
+        st.markdown(f"<div class='kpi-card'><div class='kpi-title'>Occasional Shoppers</div><div class='kpi-value text-gradient-green'>{cluster_counts.get('Occasional Shoppers', 0)}</div></div>", unsafe_allow_html=True)
+    with col4:
+        st.markdown(f"<div class='kpi-card'><div class='kpi-title'>Slipping/At-Risk</div><div class='kpi-value text-gradient-orange'>{cluster_counts.get('At-Risk/Slipping Shoppers', 0)}</div></div>", unsafe_allow_html=True)
+        
+    st.markdown("<br>", unsafe_allow_html=True)
+    
+    # 3D Visualizer
+    st.markdown("<div class='glass-panel'><h3>3D Cluster Representation (K-Means Spaces)</h3>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text' style='font-size: 13px;'>Rotate and zoom to see the spatial separation of segments based on Recency, Frequency, and Monetary Values.</p>", unsafe_allow_html=True)
+    
+    fig_3d = px.scatter_3d(
+        df_metrics, x='Recency', y='Frequency', z='Monetary',
+        color='Cluster Name', 
+        color_discrete_map={
+            'VIP Shoppers': '#818cf8',
+            'Loyal Shoppers': '#38bdf8',
+            'Occasional Shoppers': '#34d399',
+            'At-Risk/Slipping Shoppers': '#f97316'
+        },
+        hover_data=['Customer ID', 'Product Rating', 'Sentiment Polarity'],
+        opacity=0.8,
+        height=600,
+        template='plotly_white'
+    )
+    fig_3d.update_layout(
+        paper_bgcolor='rgba(0,0,0,0)',
+        font_color='#475569',
+        scene=dict(
+            xaxis=dict(backgroundcolor='rgba(0,0,0,0)', gridcolor='#e2e8f0', showbackground=False),
+            yaxis=dict(backgroundcolor='rgba(0,0,0,0)', gridcolor='#e2e8f0', showbackground=False),
+            zaxis=dict(backgroundcolor='rgba(0,0,0,0)', gridcolor='#e2e8f0', showbackground=False)
+        ),
+        legend=dict(orientation="h", y=1.0)
+    )
+    st.plotly_chart(fig_3d, use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Segment Performance metrics
+    st.markdown("<div class='glass-panel'><h3>Mean Characteristics of Customer Cohorts</h3>", unsafe_allow_html=True)
+    cohort_stats = df_metrics.groupby('Cluster Name').agg({
+        'Recency': 'mean',
+        'Frequency': 'mean',
+        'Monetary': 'mean',
+        'Product Rating': 'mean'
+    }).rename(columns={
+        'Recency': 'Avg Recency (Days)',
+        'Frequency': 'Avg Order Frequency',
+        'Monetary': 'Avg Customer Spending (₹)',
+        'Product Rating': 'Avg Rating Given'
+    })
+    st.dataframe(cohort_stats.style.format({
+        'Avg Recency (Days)': '{:.1f} days',
+        'Avg Order Frequency': '{:.1f} orders',
+        'Avg Customer Spending (₹)': '₹{:.2f}',
+        'Avg Rating Given': '{:.2f} ⭐'
+    }), use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# --- MODULE 3: SENTIMENT & NLP ---
+elif menu == "🎭 Sentiment & NLP Analysis":
+    st.markdown("<h1>🎭 NLP Sentiment Analysis & Issue Categorization</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>Using NLP Polarity Scoring, we extract customer opinions and classify recurring complaint themes.</p>", unsafe_allow_html=True)
+    
+    # Sentiment Breakdown Row
+    sent_col1, sent_col2 = st.columns([1, 1])
+    
+    with sent_col1:
+        st.markdown("<div class='glass-panel'><h3>Sentiment Distribution Score (SDS)</h3>", unsafe_allow_html=True)
+        sds = df_full['Sentiment Label'].value_counts(normalize=True) * 100
+        
+        fig_sds = px.pie(
+            values=sds.values, names=sds.index,
+            color=sds.index,
+            color_discrete_map={'Positive': '#34d399', 'Neutral': '#cbd5e1', 'Negative': '#fb923c'},
+            hole=0.5,
+            template='plotly_white'
+        )
+        fig_sds.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            legend=dict(orientation="h", y=-0.1)
+        )
+        st.plotly_chart(fig_sds, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+        
+    with sent_col2:
+        st.markdown("<div class='glass-panel'><h3>Customer Pain Points (Issue Categories)</h3>", unsafe_allow_html=True)
+        issues = df_full[df_full['Detected Issue'] != 'No Issue']['Detected Issue'].value_counts().reset_index()
+        
+        fig_issues = px.bar(
+            issues, x='count', y='Detected Issue', orientation='h',
+            color='count', color_continuous_scale='Peach',
+            labels={'count': 'Number of Complaints', 'Detected Issue': 'Issue Category'},
+            template='plotly_white'
+        )
+        fig_issues.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            coloraxis_showscale=False,
+            xaxis=dict(gridcolor='#f1f5f9'),
+            yaxis=dict(showgrid=False)
+        )
+        st.plotly_chart(fig_issues, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+        
+    # Reviews Explorer
+    st.markdown("<div class='glass-panel'><h3>Raw Customer Feedback Explorer</h3>", unsafe_allow_html=True)
+    selected_issue = st.selectbox(
+        "Filter by issue type:",
+        ['All Issues', 'Product Quality', 'Delivery Performance', 'Pricing Concerns', 'Customer Support', 'General Dissatisfaction']
+    )
+    
+    if selected_issue == 'All Issues':
+        df_filtered_rev = df_full[df_full['Detected Issue'] != 'No Issue']
+    else:
+        df_filtered_rev = df_full[df_full['Detected Issue'] == selected_issue]
+        
+    st.dataframe(
+        df_filtered_rev[['Customer ID', 'Product Category', 'Product Rating', 'Customer Review Text', 'Detected Issue']].tail(8),
+        use_container_width=True,
+        hide_index=True
+    )
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# --- MODULE 4: CHURN RISK PREDICTOR ---
+elif menu == "🚨 Churn Risk Predictor":
+    st.markdown("<h1>🚨 Customer Churn Risk Assessor</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>A predictive Random Forest classifier calculates the risk of a customer abandoning the company.</p>", unsafe_allow_html=True)
+    
+    # Individual customer lookup
+    st.markdown("<div class='glass-panel'><h3>🔍 Customer Deep Dive</h3>", unsafe_allow_html=True)
+    
+    selected_cid = st.selectbox("Select Customer ID:", sorted(df_metrics['Customer ID'].tolist()))
+    
+    cust_record = df_metrics[df_metrics['Customer ID'] == selected_cid].iloc[0]
+    cust_txs = df_full[df_full['Customer ID'] == selected_cid]
+    cust_details = df_full[df_full['Customer ID'] == selected_cid].iloc[0]
+    
+    info_col1, info_col2, info_col3 = st.columns([1, 1.2, 1.5])
+    
+    with info_col1:
+        st.markdown("<h4>Profile Details</h4>", unsafe_allow_html=True)
+        st.markdown(f"""
+        - **Age:** {cust_details['Age']} years
+        - **Gender:** {cust_details['Gender']}
+        - **City:** {cust_details['Location']}
+        - **Preferred Pay:** {cust_details['Payment Method']}
+        """)
+        
+    with info_col2:
+        st.markdown("<h4>Engagement Metrics</h4>", unsafe_allow_html=True)
+        st.markdown(f"""
+        - **Recency:** {int(cust_record['Recency'])} days since last order
+        - **Order Frequency:** {int(cust_record['Frequency'])} orders total
+        - **Total Value:** ₹{cust_record['Monetary']:,.2f}
+        - **Avg Star Rating:** {cust_record['Product Rating']:.2f} ⭐
+        """)
+        
+    with info_col3:
+        st.markdown("<h4>Churn Risk Probability (CRP)</h4>", unsafe_allow_html=True)
+        prob = cust_record['Churn Probability']
+        
+        # Color formatting based on risk
+        if prob > 0.7:
+            risk_class = "text-gradient-orange"
+            risk_level = "HIGH RISK"
+        elif prob > 0.4:
+            risk_class = "text-gradient-purple"
+            risk_level = "MEDIUM RISK"
+        else:
+            risk_class = "text-gradient-green"
+            risk_level = "LOW RISK"
+            
+        st.markdown(f"""
+        <div style='text-align: center; margin: 10px 0;'>
+            <div style='font-size: 40px; font-weight: 800;' class='{risk_class}'>{prob*100:.1f}%</div>
+            <div style='font-size: 14px; font-weight: 600; letter-spacing: 2px; color: #475569;'>{risk_level}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        # AI Recommendation engine output
+        st.markdown("<div class='rec-card'>", unsafe_allow_html=True)
+        st.markdown("<div class='rec-card-title'>🎯 Retention Recommendation:</div>", unsafe_allow_html=True)
+        if prob > 0.7:
+            if cust_record['Product Rating'] < 3.0:
+                st.markdown("Loyalty apology alert. Customer had bad product experience. Send direct support message offering refund or product exchange, plus high-value loyalty coupon.")
+            else:
+                st.markdown("Re-engagement alert. Inactive for long time. Trigger Win-Back email campaign with a 25% discount code valid for 1 week.")
+        elif prob > 0.4:
+            st.markdown("Nurture campaign. Trigger monthly personalized showcase based on preferred category with 10% loyalty bonus.")
+        else:
+            st.markdown("VIP preservation. Customer is healthy. Keep in premium customer service queue. Invite to early access product trials.")
+        st.markdown("</div>", unsafe_allow_html=True)
+        
+    st.markdown("</div>", unsafe_allow_html=True)
+    
+    # Churn Risk Distribution Chart
+    st.markdown("<div class='glass-panel'><h3>Global Churn Risk Distribution</h3>", unsafe_allow_html=True)
+    fig_dist = px.histogram(
+        df_metrics, x='Churn Probability', nbins=20,
+        color_discrete_sequence=['#f97316'], # Soft Orange
+        labels={'Churn Probability': 'Churn Risk Score (0 to 1)'},
+        template='plotly_white'
+    )
+    fig_dist.update_layout(
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
+        font_color='#475569',
+        xaxis=dict(gridcolor='#f1f5f9'),
+        yaxis=dict(gridcolor='#f1f5f9')
+    )
+    st.plotly_chart(fig_dist, use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# --- MODULE 5: SALES FORECASTING ---
+elif menu == "📈 Sales Forecasting":
+    st.markdown("<h1>📈 Business Revenue Forecasting</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>Time-series forecasting model predicts revenue trends using month indicators and seasonal patterns.</p>", unsafe_allow_html=True)
+    
+    # Scenario Interactive Parameter
+    st.markdown("<div class='glass-panel'><h3>Scenario Simulation Sandbox</h3>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text' style='font-size: 13px;'>Simulate variables such as marketing push or product expansion and observe the impact on projected revenue curve.</p>", unsafe_allow_html=True)
+    
+    growth_multiplier = st.slider("Campaign Marketing Push (% sales impact):", -30, 50, 0, step=5)
+    
+    # Calculate revenue adjusted by growth multiplier for forecast period
+    df_sales_adjusted = df_sales.copy()
+    forecast_mask = df_sales_adjusted['Forecast'] == True
+    df_sales_adjusted.loc[forecast_mask, 'Sales Revenue'] = df_sales_adjusted.loc[forecast_mask, 'Sales Revenue'] * (1.0 + (growth_multiplier / 100.0))
+    
+    # Calculate FSGR
+    historical_sales = df_sales_adjusted[df_sales_adjusted['Forecast'] == False]['Sales Revenue'].tail(3).mean()
+    forecasted_sales = df_sales_adjusted[df_sales_adjusted['Forecast'] == True]['Sales Revenue'].mean()
+    fsgr = ((forecasted_sales - historical_sales) / historical_sales) * 100
+    
+    forecast_col1, forecast_col2 = st.columns([1, 3])
+    with forecast_col1:
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        if fsgr > 0:
+            fsgr_class = "text-gradient-green"
+            fsgr_sign = "+"
+        else:
+            fsgr_class = "text-gradient-orange"
+            fsgr_sign = ""
+            
+        st.markdown(f"""
+        <div class='kpi-card'>
+            <div class='kpi-title'>Forecasted Growth Rate (FSGR)</div>
+            <div style='font-size: 40px; font-weight: 800;' class='{fsgr_class}'>{fsgr_sign}{fsgr:.1f}%</div>
+            <p style='color: #64748b; font-size: 12px; margin-top: 8px;'>Compared to last 3 months average</p>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    with forecast_col2:
+        # Plotly chart
+        fig_fore = go.Figure()
+        
+        # Historical Trace
+        hist_data = df_sales_adjusted[df_sales_adjusted['Forecast'] == False]
+        fig_fore.add_trace(go.Scatter(
+            x=hist_data['Date'], y=hist_data['Sales Revenue'],
+            mode='lines+markers', name='Historical Sales',
+            line=dict(color='#818cf8', width=3),
+            marker=dict(size=6)
+        ))
+        
+        # Forecast Trace
+        fore_data = df_sales_adjusted[df_sales_adjusted['Forecast'] == True]
+        # Attach the last historical point to forecast to make a continuous line
+        fore_data_combined = pd.concat([hist_data.tail(1), fore_data])
+        
+        fig_fore.add_trace(go.Scatter(
+            x=fore_data_combined['Date'], y=fore_data_combined['Sales Revenue'],
+            mode='lines+markers', name='ML Forecast',
+            line=dict(color='#0ea5e9', width=3, dash='dash'),
+            marker=dict(size=6)
+        ))
+        
+        fig_fore.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font_color='#475569',
+            legend=dict(orientation="h", y=1.1),
+            xaxis=dict(showgrid=False),
+            yaxis=dict(gridcolor='#f1f5f9', title='Sales Revenue (₹)'),
+            template='plotly_white'
+        )
+        st.plotly_chart(fig_fore, use_container_width=True)
+        
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# --- MODULE 6: CLOUD ARCHITECTURE ---
+elif menu == "☁️ AWS Cloud Architecture":
+    st.markdown("<h1>☁️ Cloud Infrastructure & Deployment Overview</h1>", unsafe_allow_html=True)
+    st.markdown("<p class='subtitle-text'>Overview of how the Customer Intelligence & Business Forecasting system is deployed on AWS Cloud.</p>", unsafe_allow_html=True)
+    
+    st.markdown("""
+    <div class='glass-panel'>
+        <h3>Deployment Architecture Diagram</h3>
+        <p class='subtitle-text' style='font-size: 13px;'>The diagram below illustrates the serverless and containerized deployment workflow of the application.</p>
+    """, unsafe_allow_html=True)
+    
+    # Mermaid Diagram representation in markdown
+    st.markdown("""
+    ```mermaid
+    graph TD
+        subgraph Client Side
+            User[Client Browser]
+        end
+        
+        subgraph DNS & Traffic Routing
+            Route53[AWS Route 53]
+            ALB[Application Load Balancer]
+        end
+        
+        subgraph Application Tier
+            EC2[AWS EC2 Instance: Host Streamlit Dashboard]
+            Docker[Docker Container running Python app]
+        end
+        
+        subgraph Storage & Model Registry
+            S3[AWS S3 Bucket: Data & Model Storage]
+            RDS[AWS RDS PostgreSQL: Customer Logs]
+        end
+        
+        User -->|HTTP Requests| Route53
+        Route53 --> ALB
+        ALB --> EC2
+        EC2 --> Docker
+        Docker -->|Read/Write Datasets| S3
+        Docker -->|Load Trained PKL Models| S3
+        Docker -->|Query transaction logs| RDS
+    ```
+    """, unsafe_allow_html=True)
+    
+    st.markdown("""
+    </div>
+    
+    <div class='glass-panel'>
+        <h3>Component Descriptions</h3>
+        <div style='display: grid; grid-template-columns: 1fr 1fr; gap: 20px;'>
+            <div>
+                <h4 style='color: #4f46e5;'>1. AWS EC2 Hosting</h4>
+                <p style='font-size: 14px; color: #475569; line-height: 1.6;'>
+                    The interactive Streamlit application and ML models are hosted inside Docker containers on <b>AWS EC2 (Elastic Compute Cloud)</b>. 
+                    This setup ensures scaling capability and dedicated compute resources for processing customer queries in real-time.
+                </p>
+                <h4 style='color: #4f46e5;'>2. AWS S3 Storage</h4>
+                <p style='font-size: 14px; color: #475569; line-height: 1.6;'>
+                    <b>AWS S3 (Simple Storage Service)</b> serves as our central model registry. 
+                    It houses datasets, scaled parameter configurations, and trained machine learning files (<code>ml_artifacts.pkl</code>). 
+                    The application tier retrieves these assets during boot to run low-latency inferences.
+                </p>
+            </div>
+            <div>
+                <h4 style='color: #4f46e5;'>3. Database Layer</h4>
+                <p style='font-size: 14px; color: #475569; line-height: 1.6;'>
+                    An <b>AWS RDS (Relational Database Service)</b> hosting PostgreSQL stores transaction logs, user reviews, and demographic data. 
+                    The app queries this database to display live sales metrics and individual profiles.
+                </p>
+                <h4 style='color: #4f46e5;'>4. Security and Routing</h4>
+                <p style='font-size: 14px; color: #475569; line-height: 1.6;'>
+                    All incoming client requests are routed through <b>AWS Route 53</b> and directed to an <b>Application Load Balancer (ALB)</b>. 
+                    Security Groups restrict inbound access, maintaining a safe data handling pipeline.
+                </p>
+            </div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
